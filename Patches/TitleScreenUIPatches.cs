@@ -6,6 +6,8 @@ using HarmonyLib;
 using I2.Loc;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.PlayerLoop;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
@@ -27,10 +29,7 @@ public class TitleScreenUIPatches
     
     [HarmonyPatch(nameof(TitleScreenUI.ToggleContinueButton))]
     [HarmonyPrefix]
-    public static bool ToggleContinueButton(TitleScreenUI __instance)
-    {
-        return false;
-    }
+    public static bool ToggleContinueButton(TitleScreenUI __instance) => false;
 
     [HarmonyPatch(nameof(TitleScreenUI.NewGame))]
     [HarmonyPrefix]
@@ -45,8 +44,7 @@ public class TitleScreenUIPatches
     {
         var demoVObj = Resources.FindObjectsOfTypeAll<GameObject>()
             .FirstOrDefault(go => go.name == "DemoV");
-        if (demoVObj == null)
-            return;
+        if (!demoVObj) return;
         demoVObj.SetActive(true);
         demoVObj.GetComponentInChildren<TextMeshProUGUI>().text = $"APClient V{PluginMain.Version}";
     }
@@ -54,105 +52,229 @@ public class TitleScreenUIPatches
     private static void ChangeAYSMenu(TitleScreenUI __instance)
     {
         var menu = __instance.areYouSureButtonMenu;
-        var AYSRoot = menu.gameObject;
+        var root = menu.gameObject;
         
         menu.hasEntered = false;
-        
-        var BackgroundImage = Utilities.FindNestedChild(AYSRoot.transform, "ButtonImage [Color]")
-            .GetComponent<RectTransform>();
-        var BackgroudText = BackgroundImage.parent.GetComponentInChildren<TextMeshProUGUI>();
-        var BackButton = Utilities.FindNestedChild(AYSRoot.transform, "BUTTON - NO");
-        var ConfirmButton = Utilities.FindNestedChild(AYSRoot.transform, "BUTTON - YES");
 
+        // ---------- UI ROOT ----------
+        var bg = Utilities.FindNestedChild(root.transform, "ButtonImage [Color]");
+        var title = bg.transform.parent.GetComponentInChildren<TextMeshProUGUI>();
+        var noBtn = Utilities.FindNestedChild(root.transform, "BUTTON - NO");
+        var yesBtn = Utilities.FindNestedChild(root.transform, "BUTTON - YES");
 
-        BackgroundImage.sizeDelta = new Vector2(1100f, 800f);
+        SetupBackground(bg);
 
-        BackgroudText.text = "Archipelago Login";
-        BackgroudText.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 380f);
-        BackgroudText.transform.localScale = Vector3.one * 1.5f;
+        // ---------- DECOR ----------
+        CreateBg(bg, bg.transform.parent, "ServerBG", new Vector2(100f, 240f));
+        CreateBg(bg, bg.transform.parent, "SlotBG", new Vector2(100f, 0f));
+        CreateBg(bg, bg.transform.parent, "PasswordBG", new Vector2(100f, -240f));
 
-        BackButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(
-            BackButton.GetComponent<RectTransform>().anchoredPosition.x, -300f);
-        ConfirmButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(
-            ConfirmButton.GetComponent<RectTransform>().anchoredPosition.x, -300f);
+        // ---------- TITLE ----------
+        title.text = "Archipelago Login";
+        title.GetComponent<Localize>().enabled = false;
+        title.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, 380f);
+        title.transform.localScale = Vector3.one * 1.5f;
 
-        var server = CloneButton(BackButton, AYSRoot.transform, "BUTTON - SERVER", "Server",
+        // ---------- BUTTON POSITION ----------
+        SetupButton(noBtn, "Back", -300f);
+        SetupButton(yesBtn, "Connect", -300f);
+
+        // ---------- CUSTOM BUTTONS ----------
+        var server = CreateButton(noBtn, root.transform, "BUTTON - SERVER", "Server",
             new Vector2(-200f, 180f));
-        var slot = CloneButton(BackButton, AYSRoot.transform, "BUTTON - SLOT", "Slot",
+        var slot = CreateButton(noBtn, root.transform, "BUTTON - SLOT", "Slot",
             new Vector2(-200f, 0f));
-        var password = CloneButton(BackButton, AYSRoot.transform, "BUTTON - PASSWORD", "Password",
+        var password = CreateButton(noBtn, root.transform, "BUTTON - PASSWORD", "Password",
             new Vector2(-200f, -180f));
 
-        var list = menu.buttons.ToList();
-        list.Add(server);
-        list.Add(slot);
-        list.Add(password);
-        menu.buttons = list.ToArray();
-        
-        server.onClickAfterAnimation?.RemoveAllListeners();
-        slot.onClickAfterAnimation?.RemoveAllListeners();
-        password.onClickAfterAnimation?.RemoveAllListeners();
-        
+        menu.buttons = menu.buttons.Concat([server, slot, password]).ToArray();
         menu.firstSelectedIndex = 0;
         
-        var serverBtn = server.GetComponentInChildren<Button>(true);
-        var slotBtn = slot.GetComponentInChildren<Button>(true);
-        var passwordBtn = password.GetComponentInChildren<Button>(true);
-
-        var yesBtn = ConfirmButton.GetComponentInChildren<Button>(true);
-        var noBtn = BackButton.GetComponentInChildren<Button>(true);
+        // ---------- CLICK EVENTS ----------
+        WireEvents(server, slot, password, yesBtn);
         
-        var nav = serverBtn.navigation;
-        nav.mode = Navigation.Mode.Explicit;
-        nav.selectOnUp = noBtn;
-        nav.selectOnDown = slotBtn;
-        nav.selectOnLeft = noBtn;
-        nav.selectOnRight = yesBtn;
-        serverBtn.navigation = nav;
-
-        nav = slotBtn.navigation;
-        nav.mode = Navigation.Mode.Explicit;
-        nav.selectOnUp = serverBtn;
-        nav.selectOnDown = passwordBtn;
-        nav.selectOnLeft = noBtn;
-        nav.selectOnRight = yesBtn;
-        slotBtn.navigation = nav;
-
-        nav = passwordBtn.navigation;
-        nav.mode = Navigation.Mode.Explicit;
-        nav.selectOnUp = slotBtn;
-        nav.selectOnDown = noBtn;
-        nav.selectOnLeft = noBtn;
-        nav.selectOnRight = yesBtn;
-        passwordBtn.navigation = nav;
-        
-        nav = noBtn.navigation;
-        nav.selectOnUp = passwordBtn;
-        nav.selectOnDown = serverBtn;
-        nav.selectOnLeft = yesBtn;
-        nav.selectOnRight = yesBtn;
-        noBtn.navigation = nav;
-        
-        nav = yesBtn.navigation;
-        nav.selectOnUp = passwordBtn;
-        nav.selectOnDown = serverBtn;
-        nav.selectOnLeft = noBtn;
-        nav.selectOnRight = noBtn;
-        yesBtn.navigation = nav;
+        // ---------- NAVIGATION----------
+        SetupNavigation(server, slot, password, noBtn, yesBtn);
     }
 
-    private static MainUIButton CloneButton(GameObject source, Transform parent, string name, string label, Vector2 pos)
+    private static void SetupBackground(GameObject bg)
     {
-        var obj = Object.Instantiate(source, parent);
+        var rt = bg.GetComponent<RectTransform>();
+        rt.sizeDelta = new Vector2(1100f, 800f);
+        bg.GetComponent<Image>().color = new Color32(0, 0, 0, 230);
+    }
+    
+    private static void CreateBg(GameObject src, Transform parent, string name, Vector2 pos)
+    {
+        var obj = Object.Instantiate(src, parent);
         obj.name = name;
 
-        var rect = obj.GetComponent<RectTransform>();
-        rect.anchoredPosition = pos;
+        var rt = obj.GetComponent<RectTransform>();
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = new Vector2(800f, 60f);
+        
+        obj.GetComponent<Image>().color = new Color32(75, 75, 75, 230);
+    }
+
+    private static void SetupButton(GameObject btn, string text, float yOffset)
+    {
+        var rt = btn.GetComponent<RectTransform>();
+        rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, yOffset);
+        
+        var tmp =  btn.GetComponentInChildren<TextMeshProUGUI>();
+        tmp.text = text;
+        tmp.GetComponent<Localize>().enabled = false;
+    }
+    
+    private static MainUIButton CreateButton(GameObject src, Transform parent, string name, string label, Vector2 pos)
+    {
+        var obj = Object.Instantiate(src, parent);
+        obj.name = name;
+
+        var rt = obj.GetComponent<RectTransform>();
+        rt.anchoredPosition = pos;
 
         var tmp = obj.GetComponentInChildren<TextMeshProUGUI>(true);
-        if (tmp != null)
-            tmp.text = label;
+        tmp.text = label;
+        tmp.GetComponent<Localize>().enabled = false;
+        
+        // RESET UNITY BUTTON
+        var unityBtn = obj.GetComponentInChildren<Button>(true);
+        unityBtn.onClick = new Button.ButtonClickedEvent();
         
         return obj.GetComponentInChildren<MainUIButton>(true);
     }
+
+    private static void SetupNavigation(
+        MainUIButton server,
+        MainUIButton slot,
+        MainUIButton password,
+        GameObject noBtn,
+        GameObject yesBtn)
+    {
+        var s = server.GetComponentInChildren<Button>();
+        var sl = slot.GetComponentInChildren<Button>();
+        var p = password.GetComponentInChildren<Button>();
+        var n = noBtn.GetComponentInChildren<Button>();
+        var y = yesBtn.GetComponentInChildren<Button>();
+
+        ApplyNav(s, n, sl, n, y);
+        ApplyNav(sl, s, p, n, y);
+        ApplyNav(p, sl, n, n, y);
+        
+        ApplyNav(n, p, s, y, y);
+        ApplyNav(y, p, s, n, n);
+    }
+
+    private static void ApplyNav(Button btn, Button up, Button down, Button left, Button right)
+    {
+        var nav = btn.navigation;
+        nav.mode = Navigation.Mode.Explicit;
+        nav.selectOnUp = up;
+        nav.selectOnDown = down;
+        nav.selectOnLeft = left;
+        nav.selectOnRight = right;
+        btn.navigation = nav;
+    }
+
+    private static void WireEvents(MainUIButton server, MainUIButton slot, MainUIButton password, GameObject yesBtn)
+    {
+        var yes = yesBtn.GetComponentInChildren<Button>(true);
+        yes.onClick = new Button.ButtonClickedEvent();
+        yes.onClick.AddListener(() =>
+        {
+            // connect
+        });
+        
+        server.GetComponentInChildren<Button>().onClick.AddListener(() =>
+        {
+            // url
+        });
+        
+        slot.GetComponentInChildren<Button>().onClick.AddListener(() =>
+        {
+            // slot
+        });
+        
+        password.GetComponentInChildren<Button>().onClick.AddListener(() =>
+        {
+            // password
+        });
+    }
+
+    
+    
+    public class TinyLoginHandler : MonoBehaviour
+{
+    public bool isInputMode;
+    public bool enteredInputMode;
+    public bool hasKeyboard;
+    public TextMeshProUGUI? SelectedField;
+
+    public void InputModeInit(TextMeshProUGUI selectedField)
+    {
+        if (isInputMode)
+            return;
+        SelectedField = selectedField;
+        if (SelectedField.text is "Slot" or "Password")
+            SelectedField.text = "";
+        isInputMode = true;
+        enteredInputMode = true;
+        EventSystem.current.sendNavigationEvents = false;
+        PluginMain.logger?.LogInfo($"init, Input Mode: {isInputMode}");
+    }
+
+    private void CompleteInput()
+    {
+        if (!isInputMode)
+            return;
+        SelectedField = null;
+        isInputMode = false;
+        EventSystem.current.sendNavigationEvents = true;
+        PluginMain.logger?.LogInfo($"complete, Input Mode: {isInputMode}");
+    }
+
+    private void ProcessInput(char c)
+    {
+        if (!isInputMode || SelectedField == null)
+            return;
+        if (c == '\b' && SelectedField.text.Length > 0)
+            SelectedField.text = SelectedField.text[..^1];
+        if (char.IsControl(c))
+            return;
+        SelectedField.text += c;
+    }
+
+    private void Update()
+    {
+        if (!hasKeyboard && Keyboard.current != null)
+        {
+            hasKeyboard = true;
+            Keyboard.current.onTextInput += ProcessInput;
+        }
+
+        if (enteredInputMode)
+        {
+            enteredInputMode = false;
+            return;
+        }
+        
+        var keyboard = Keyboard.current;
+        var pad = Gamepad.current;
+
+        var submit =
+            (keyboard?.enterKey.wasPressedThisFrame == true) ||
+            (pad?.buttonSouth.wasPressedThisFrame == true);
+
+        var cancel =
+            (keyboard?.escapeKey.wasPressedThisFrame == true) ||
+            (pad?.buttonEast.wasPressedThisFrame == true);
+
+        if (!isInputMode || (!submit && !cancel))
+            return;
+
+        PluginMain.logger?.LogInfo("complete call");
+        CompleteInput();
+    }
+}
 }
